@@ -5,7 +5,7 @@
 use crate::config::*;
 use crate::feedback::{binding_drag, zone, Zone};
 use crate::locks::common::Notches;
-use crate::locks::dial::{DialLock, LEFT, RIGHT};
+use crate::locks::dial::DialLock;
 use crate::locks::pin::{PinLock, PinState};
 use crate::locks::{Bench, Lock};
 use crate::session::Session;
@@ -40,13 +40,11 @@ impl View {
 
     pub fn update(&mut self, s: &Session, dt: f32) {
         let ease = |v: &mut f32, to: f32, rate: f32| *v += (to - *v) * (1.0 - (-rate * dt).exp());
-        let load = s.lock.load();
         let pulled = s.lock.pull() >= PULL_MIN;
-        let step = load.seated as f32 + load.in_false.map_or(0.0, |f| f.1 * 0.8);
         let lift = if s.lock.is_open() {
             38.0
         } else if pulled {
-            step * STEP
+            s.lock.feedback().rise * STEP
         } else {
             // Even a light pull closes the gap a little.
             REST * (1.0 - 0.6 * s.lock.pull() / PULL_MIN)
@@ -112,7 +110,9 @@ pub fn shackle_grip(area: Rect, bench: Bench) -> Rect {
 fn disc_spots(area: Rect, n: usize) -> (f32, Vec<Vec2>) {
     let gap = area.w / n as f32;
     let r = (gap / 2.35).min((area.h - 236.0) / 2.0);
-    let y = area.y + 84.0 + 56.0 + r;
+    // Share the spare height above and below.
+    let spare = (area.h - 236.0 - 2.0 * r).max(0.0);
+    let y = area.y + 84.0 + 56.0 + r + spare * 0.5;
     (r, (0..n).map(|i| vec2(area.x + gap * (i as f32 + 0.5), y)).collect())
 }
 fn wheel_spots(area: Rect) -> (f32, Vec<Vec2>) {
@@ -125,10 +125,13 @@ pub fn wheel_at(area: Rect, p: Vec2) -> Option<usize> {
     spots.iter().position(|c| (p.x - c.x).abs() < r * 1.05 && p.y > area.y + 86.0 && p.y < area.y + area.h)
 }
 pub fn dial_spot(area: Rect, see: bool) -> (Vec2, f32) {
-    let r = (area.w * 0.19).min((area.h - 150.0) / 2.0);
+    let r = (area.w * 0.19).min((area.h - 172.0) / 2.0);
     let x = if see { area.x + 40.0 + r } else { area.x + area.w / 2.0 };
-    (vec2(x, area.y + 84.0 + (area.h - 84.0) / 2.0 + 6.0), if see { r } else { r * 1.05 })
+    (vec2(x, area.y + 84.0 + (area.h - 84.0) / 2.0 - 4.0), r)
 }
+
+/// Length of an upper pin, in steps of lift.
+const UPPER: f32 = 11.0;
 
 struct PinSpots {
     /// Pixels per step of height.
@@ -141,12 +144,12 @@ struct PinSpots {
 }
 fn pin_spots(area: Rect, n: usize) -> PinSpots {
     let u = area.h / 46.0;
-    let left = area.x + 120.0;
-    let gap = ((area.w - 120.0 - 150.0) / n as f32).min(110.0);
+    let left = area.x + 112.0;
+    let gap = ((area.w - 112.0 - 206.0) / n as f32).min(110.0);
     PinSpots {
         u,
         x: (0..n).map(|i| left + gap * (i as f32 + 0.5)).collect(),
-        shear: area.y + 22.0 * u,
+        shear: area.y + 24.0 * u,
         floor: area.y + 39.0 * u,
         half: (gap * 0.27).min(20.0),
     }
@@ -178,7 +181,7 @@ pub fn draw_lock(ui: &Ui, s: &Session, v: &View, see: bool, zoom: bool) {
             }
             for (i, c) in spots.iter().enumerate() {
                 if see {
-                    let w = Rect::new(c.x - 21.0, area.y + 92.0, 42.0, 34.0);
+                    let w = Rect::new(c.x - 21.0, c.y - r - 48.0, 42.0, 34.0);
                     draw_digits(ui, w, s.shown[i], 28.0, false);
                     draw_hand(ui, s, i, vec2(w.x + w.w + 5.0, w.y + w.h / 2.0), 14.0);
                 } else {
@@ -188,17 +191,17 @@ pub fn draw_lock(ui: &Ui, s: &Session, v: &View, see: bool, zoom: bool) {
                     draw_hand(ui, s, i, vec2(w.x + w.w + 8.0, w.y + w.h / 2.0), 24.0);
                 }
                 if i == s.selected {
-                    let y = if see { area.y + 88.0 } else { area.y + 104.0 };
+                    let y = if see { c.y - r - 51.0 } else { area.y + 104.0 };
                     ui.tri(vec2(c.x - 8.0, y - 8.0), vec2(c.x + 8.0, y - 8.0), vec2(c.x, y), INK);
                 }
             }
         }
         Lock::Dial(l) => {
             draw_shackle(ui, s, v, area, see);
-            draw_dial(ui, s, l, area, see);
             if see {
                 draw_dial_inside(ui, s, l, v, area);
             }
+            draw_dial(ui, s, l, area, see); // in front of the crossbar
         }
         Lock::Pin(l) if see => draw_pins(ui, s, l, v, area),
         Lock::Pin(l) => draw_pins_outside(ui, s, l, area),
@@ -244,6 +247,9 @@ fn draw_shackle(ui: &Ui, s: &Session, v: &View, area: Rect, see: bool) {
             ui.dashed(e[0], e[1], DIM);
         }
     }
+    if see {
+        ui.text("Size differences are drawn far larger than life.", area.x + area.w - 330.0, area.y + area.h - 8.0, 14.0, DIM);
+    }
     // Marks beside the shackle, so its rise can be read in any mode.
     for k in 0..=5 {
         let y = area.y + 44.0 - k as f32 * STEP;
@@ -254,9 +260,9 @@ fn draw_shackle(ui: &Ui, s: &Session, v: &View, area: Rect, see: bool) {
     // The pull itself.
     let x = area.x + area.w / 2.0;
     if pull > 0.5 && see && !s.lock.is_open() {
-        let len = 8.0 + pull * 0.3;
-        ui.arrow(vec2(x, top + 34.0), vec2(x, top + 34.0 - len), 5.0, LOAD);
-        ui.text(&format!("pull {pull:.0}"), x + 12.0, top + 30.0, 16.0, LOAD);
+        let len = 8.0 + pull * 0.36;
+        ui.arrow(vec2(x, top + 58.0), vec2(x, top + 58.0 - len), 5.0, LOAD);
+        ui.text(&format!("pull {pull:.0}"), x + 12.0, top + 36.0, 16.0, LOAD);
     }
 }
 
@@ -266,9 +272,12 @@ fn draw_digits(ui: &Ui, r: Rect, at: f32, size: f32, neighbours: bool) {
     let c = vec2(r.x + r.w / 2.0, r.y + r.h / 2.0);
     let gap = if neighbours { r.h * 0.36 } else { r.h };
     let base = at.round();
-    for k in -1..=1 {
+    for k in -2..=2 {
         let n = base + k as f32;
-        let off = (n - at) * gap;
+        if !neighbours && k != 0 {
+            continue; // a small window: only the nearest digit, nudged
+        }
+        let off = (n - at) * if neighbours { gap } else { 8.0 };
         let room = r.h / 2.0 - size * 0.32;
         if off.abs() <= room {
             let a = if neighbours { 1.0 - off.abs() / r.h * 1.7 } else { 1.0 };
@@ -329,7 +338,6 @@ fn draw_discs(ui: &Ui, s: &Session, v: &View, discs: &[Disc], r: f32, spots: &[V
     let bar = crossbar_y(spots[0].y, r, v.lift);
     let area = lock_area(ui);
     let (left, right) = legs(area);
-    let first_x = if s.bench() == Bench::Wheel { left } else { spots[0].x - r };
     ui.path(&[vec2(left, bar), vec2(right, bar)], 9.0, INK);
     ui.path(&[vec2(left, bar), vec2(right, bar)], 6.0, PAPER_LIGHT);
 
@@ -413,7 +421,6 @@ fn draw_discs(ui: &Ui, s: &Session, v: &View, discs: &[Disc], r: f32, spots: &[V
             flow(ui, &path, s.lock.pull());
         }
     }
-    let _ = first_x;
 }
 
 fn flow(ui: &Ui, path: &[Vec2], pull: f32) {
@@ -492,14 +499,14 @@ fn draw_dial_inside(ui: &Ui, s: &Session, l: &DialLock, v: &View, area: Rect) {
     let discs: Vec<Disc> = (0..3).map(|i| Disc { at: at[i], notches: &l.notches[i], marks: DIAL_MARKS }).collect();
     draw_discs(ui, s, v, &discs, r, &spots);
     for i in 0..3 {
-        let y = area.y + 112.0;
+        let y = spots[i].y - r - 30.0;
         ui.center(&(at[i].round() as i32).rem_euclid(DIAL_MARKS).to_string(), spots[i].x, y + 8.0, 28.0, INK);
     }
     // C pushes B, B pushes A. Show the link as a solid arrow or a broken line.
     let pushing = l.pushing();
     for (k, name) in [(0, "pushes B"), (1, "pushes A")] {
         let (from, to) = (spots[2 - k], spots[1 - k]);
-        let y = area.y + 98.0;
+        let y = spots[0].y - r - 44.0;
         let (p, q) = (vec2(from.x - 24.0, y + 14.0), vec2(to.x + 24.0, y + 14.0));
         let mid = (p.x + q.x) / 2.0;
         if pushing[k] == 0 {
@@ -510,7 +517,6 @@ fn draw_dial_inside(ui: &Ui, s: &Session, l: &DialLock, v: &View, area: Rect) {
             ui.center(name, mid, y + 4.0, 15.0, SEATED);
         }
     }
-    let _ = (LEFT, RIGHT);
 }
 
 // ------------------------------------------------------------------ pins ---
@@ -533,13 +539,14 @@ fn draw_pins(ui: &Ui, s: &Session, l: &PinLock, v: &View, area: Rect) {
     let slide = v.lift.max(0.0) * 0.28;
     let load = l.load();
 
-    let housing = Rect::new(x0, area.y + 2.0 * u, x1 - x0, 20.0 * u);
-    let core = Rect::new(x0, g.shear, x1 - x0, 18.0 * u);
+    let housing = Rect::new(x0, area.y + 2.0 * u, x1 - x0, 22.0 * u);
+    let core = Rect::new(x0, g.shear, x1 - x0, 16.0 * u);
     ui.fill(housing, PAPER_DARK);
     ui.fill(core, PAPER_LIGHT);
     ui.frame(housing, 1.2, DIM);
     ui.frame(core, 1.2, INK);
-    ui.text("housing", x0 + 8.0, housing.y + 16.0, 16.0, DIM);
+    ui.text("housing", x1 - 62.0, housing.y + 16.0, 16.0, DIM);
+    ui.text("core", x1 - 40.0, core.y + core.h - 8.0, 16.0, DIM);
 
     for (i, p) in l.pins.iter().enumerate() {
         let (x, w) = (g.x[i], g.half);
@@ -548,8 +555,8 @@ fn draw_pins(ui: &Ui, s: &Session, l: &PinLock, v: &View, area: Rect) {
         let force = v.force[i];
         // The two halves of the hole. The core half slides as the core turns.
         let cx = x + slide;
-        ui.fill(Rect::new(x - w - 2.0, area.y + 4.0 * u, w * 2.0 + 4.0, 18.0 * u), PAPER);
-        ui.fill(Rect::new(cx - w - 2.0, g.shear, w * 2.0 + 4.0, 17.0 * u + 4.0), PAPER);
+        ui.fill(Rect::new(x - w - 2.0, area.y + 3.0 * u, w * 2.0 + 4.0, 21.0 * u), PAPER);
+        ui.fill(Rect::new(cx - w - 2.0, g.shear, w * 2.0 + 4.0, 15.0 * u + 4.0), PAPER);
 
         let cut = g.shear + (p.set_at as f32 - h) * u; // where the two pins meet
         let bottom = g.floor - h * u;
@@ -561,10 +568,12 @@ fn draw_pins(ui: &Ui, s: &Session, l: &PinLock, v: &View, area: Rect) {
 
         // Upper pin. Once set it rests on the ledge, whatever the lower one does.
         let foot = if set { g.shear.min(cut) } else { cut };
-        let head = foot - 7.0 * u;
+        // Longer than any pin has to be lifted, so it always blocks the shear
+        // line until its foot gets there.
+        let head = foot - UPPER * u;
         let col = if set { SEATED } else { blend(INK, LOAD, force * 2.5) };
         let lean = force * 3.0;
-        let top = |y: f32| x + lean * (foot - y) / (7.0 * u);
+        let top = |y: f32| x + lean * (foot - y) / (UPPER * u);
         if let Some((at, _)) = p.spool {
             // Waist, with a flange at the bottom as tall as the false set is early.
             let f = (p.set_at - at) as f32 * u;
@@ -588,7 +597,7 @@ fn draw_pins(ui: &Ui, s: &Session, l: &PinLock, v: &View, area: Rect) {
             ui.path(&[q[0], q[1], q[2], q[3], q[0]], 1.8, col);
         }
         // The spring.
-        let roof = area.y + 4.0 * u;
+        let roof = area.y + 3.0 * u;
         let coils: Vec<Vec2> = (0..=10).map(|k| vec2(x + if k % 2 == 0 { -w * 0.7 } else { w * 0.7 }, head + (roof - head) * k as f32 / 10.0)).collect();
         ui.path(&coils, 1.3, DIM);
 
@@ -625,18 +634,18 @@ fn draw_pins(ui: &Ui, s: &Session, l: &PinLock, v: &View, area: Rect) {
     let shaft = g.floor + 12.0;
     let pts = [vec2(area.x + 30.0, shaft + 10.0), vec2(px - 26.0, shaft), vec2(px - 6.0, shaft - 2.0), vec2(px, tip)];
     ui.path(&pts, 4.5, INK);
-    ui.text("pick", area.x + 30.0, shaft + 30.0, 16.0, DIM);
+    ui.text("pick", area.x + 30.0, shaft + 28.0, 16.0, DIM);
     let lag = (s.hand[s.selected] - s.shown[s.selected]) * u;
     if lag.abs() > 1.5 {
         ui.line(vec2(px + 10.0, tip), vec2(px + 10.0, tip - lag), 3.0, LOAD);
         ui.ring(vec2(px + 10.0, tip - lag), 4.0, 1.5, LOAD);
     }
 
-    draw_wrench(ui, area.x + 74.0, g.shear + 10.0 * u, 11.0 * u, s, slide);
+    draw_wrench(ui, area.x + 74.0, g.shear + 4.0 * u, 7.0 * u, s, slide);
     if s.lock.pull() > 0.5 {
-        let y = g.shear + 16.0 * u;
-        let len = 6.0 + s.lock.pull() * 0.3;
-        ui.arrow(vec2(area.x + 40.0, y), vec2(area.x + 40.0 - len, y), 5.0, LOAD);
+        let y = g.shear + 11.0 * u;
+        let len = 8.0 + s.lock.pull() * 0.3;
+        ui.arrow(vec2(area.x + 26.0, y), vec2(area.x + 26.0 - len, y), 5.0, LOAD);
     }
     // The same lock from the front, to show how far the core has turned.
     draw_core(ui, s, v.lift, vec2(area.x + area.w - 58.0, area.y + area.h * 0.24), 50.0);

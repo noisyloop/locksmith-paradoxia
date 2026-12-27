@@ -31,15 +31,6 @@ impl Bench {
             Bench::Pin => "Pin Tumbler",
         }
     }
-
-    /// What you move on this bench.
-    pub fn part_name(self) -> &'static str {
-        match self {
-            Bench::Wheel => "Wheel",
-            Bench::Dial => "Dial",
-            Bench::Pin => "Pin",
-        }
-    }
 }
 
 #[derive(Clone, Debug)]

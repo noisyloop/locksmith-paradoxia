@@ -58,7 +58,7 @@ impl PinLock {
         let spools = &spools[..SPOOLS[d.level as usize]];
         let mut pins = Vec::new();
         for (i, size) in sizes.into_iter().enumerate() {
-            let set_at = 5 + rng.below(8) as i32;
+            let set_at = 4 + rng.below(6) as i32;
             let spool = spools.contains(&i).then(|| (set_at - 2 - rng.below(2) as i32, d.false_depth(&mut rng)));
             pins.push(Pin { set_at, spool, depth: true_depth(&mut rng), size });
         }

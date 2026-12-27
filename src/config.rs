@@ -49,7 +49,7 @@ pub const PINS: [usize; 3] = [3, 4, 5];
 /// How many of them are spools (the pin tumbler's version of a false gate).
 pub const SPOOLS: [usize; 3] = [0, 1, 3];
 /// The highest a pin can be lifted, in steps.
-pub const PIN_TOP: i32 = 16;
+pub const PIN_TOP: i32 = 13;
 /// A spool pin only slides past its waist if the wrench is gentler than this.
 pub const SPOOL_EASE: f32 = 30.0;
 
@@ -70,7 +70,7 @@ pub const FALSE_DEPTH_HARD: (f32, f32) = (0.75, 0.97);
 pub const BASE_POINTS: [i32; 3] = [100, 200, 350];
 /// Free moves for [wheels, dial, pins] at [easy, medium, hard]. About half as
 /// many again as the test solver needs (`cargo test par -- --nocapture` prints that).
-pub const PAR: [[u32; 3]; 3] = [[32, 36, 45], [260, 260, 440], [40, 56, 80]];
+pub const PAR: [[u32; 3]; 3] = [[32, 36, 45], [260, 260, 440], [32, 45, 65]];
 /// How many moves over par count as one: a dial has 40 marks to a turn.
 pub const PAR_UNIT: [u32; 3] = [1, 20, 1];
 pub const OVER_PAR_COST: i32 = 2;

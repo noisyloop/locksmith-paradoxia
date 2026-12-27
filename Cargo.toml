@@ -12,3 +12,7 @@ macroquad = { version = "0.4", features = ["audio"] }
 [profile.release]
 opt-level = 3
 strip = true
+
+[lints.clippy]
+# Counting `for i in 0..n` reads better when several lists share the index.
+needless_range_loop = "allow"
