@@ -1,0 +1,18 @@
+[package]
+name = "locksmith-paradoxia"
+version = "0.1.0"
+edition = "2021"
+description = "A workshop trainer that shows how locks work"
+license-file = "LICENSE"
+
+[dependencies]
+# The only one: window, input, drawing and sound.
+macroquad = { version = "0.4", features = ["audio"] }
+
+[profile.release]
+opt-level = 3
+strip = true
+
+[lints.clippy]
+# Counting `for i in 0..n` reads better when several lists share the index.
+needless_range_loop = "allow"
