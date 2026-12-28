@@ -34,12 +34,18 @@ async fn shot(app: &mut App, prefix: &str, name: &str) {
 async fn seat_one(app: &mut App) -> bool {
     for _ in 0..60 {
         let Some(p) = app.session.lock.binding() else { break };
-        if app.session.bench() != Bench::Dial {
+        if !app.session.bench().is_dial() {
             app.session.select(p);
         }
         let before = app.session.stats.seats + app.session.stats.false_clicks;
-        app.session.tap(1);
+        // Wafers may need to go down, so this looks up which way.
+        let down = matches!(&app.session.lock, Lock::Slide(l) if l.notches[p].true_gate < l.at[p]);
+        let relocks = app.session.stats.relocks;
+        app.session.tap(if down { -1 } else { 1 });
         frames(app, 14).await;
+        if app.session.stats.relocks > relocks {
+            break;
+        }
         if app.session.stats.seats + app.session.stats.false_clicks > before {
             break;
         }
@@ -141,6 +147,47 @@ pub async fn run(app: &mut App) -> bool {
     app.session.set_pull(28.0);
     frames(app, 10).await;
     shot(app, p, "pin_outside").await;
+
+    for (bench, name) in [(Bench::Wafer, "wafer"), (Bench::Lever, "lever"), (Bench::Disc, "disc"), (Bench::Tube, "tube")] {
+        app.start(bench, Mode::Practice, Level::Hard, 5);
+        app.session.set_pull(28.0);
+        frames(app, 20).await;
+        seat_one(app).await;
+        seat_one(app).await;
+        frames(app, 40).await;
+        shot(app, p, name).await;
+        let mut left = 80;
+        while left > 0 && seat_one(app).await {
+            left -= 1;
+        }
+        frames(app, 160).await;
+        shot(app, p, &format!("{name}_result")).await;
+        app.start(bench, Mode::Challenge, Level::Easy, 5);
+        frames(app, 5).await;
+        shot(app, p, &format!("{name}_outside")).await;
+    }
+    for (mode, name) in [(Mode::Practice, "safe"), (Mode::Blind, "safe_blind")] {
+        app.start(Bench::Safe, mode, Level::Hard, 5);
+        for k in 0..520 {
+            if k == 250 {
+                app.session.set_pull(25.0);
+            }
+            app.session.tap(if k < 400 { -1 } else { 1 });
+            if k % 4 == 0 || k > 380 {
+                frames(app, 1).await;
+            } else {
+                app.session.update(0.05);
+            }
+        }
+        frames(app, 20).await;
+        shot(app, p, name).await;
+    }
+    app.screen = Screen::Doors;
+    for k in 0..crate::doors::DOORS.len() {
+        app.doors.door = k;
+        app.doors.picked = Some(1);
+        shot(app, p, &format!("door_{k}")).await;
+    }
 
     for bench in Bench::ALL {
         app.start(bench, Mode::Learn, Level::Easy, 1);

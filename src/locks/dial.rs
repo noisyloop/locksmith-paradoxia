@@ -28,6 +28,24 @@ pub const ORDER: [usize; 3] = [A, B, C];
 pub const RIGHT: i32 = -1;
 pub const LEFT: i32 = 1;
 
+/// Turns the dial one mark and drags the other discs along. A tab can trail its
+/// neighbour by at most one turn. Clamping the gap to that is the entire "pick
+/// up" mechanism.
+pub fn turn_discs([a, b, c]: &mut [i32; 3], dir: i32, turn: i32) {
+    *c += dir.signum();
+    *b = (*b).clamp(*c - turn, *c);
+    *a = (*a).clamp(*b - turn, *b);
+}
+
+/// Is C pushing B, and is B pushing A? +1 left, -1 right, 0 not touching.
+pub fn pushing([a, b, c]: [i32; 3], turn: i32) -> [i32; 2] {
+    [c - b, b - a].map(|gap| match gap {
+        0 => RIGHT,
+        g if g == turn => LEFT,
+        _ => 0,
+    })
+}
+
 #[derive(Clone, Debug)]
 pub struct DialLock {
     /// Where discs A, B and C are, in marks, counting past full turns.
@@ -87,15 +105,8 @@ impl DialLock {
         self.discs_at.map(|p| p.rem_euclid(DIAL_MARKS))
     }
 
-    /// Is C pushing B, and is B pushing A? +1 left, -1 right, 0 not touching.
     pub fn pushing(&self) -> [i32; 2] {
-        let link = |gap: i32| match gap {
-            0 => RIGHT,
-            DIAL_MARKS => LEFT,
-            _ => 0,
-        };
-        let [a, b, c] = self.discs_at;
-        [link(c - b), link(b - a)]
+        pushing(self.discs_at, DIAL_MARKS)
     }
 
     pub fn load(&self) -> Load {
@@ -107,12 +118,7 @@ impl DialLock {
             return Step::default();
         }
         let before = self.load();
-        let [a, b, c] = &mut self.discs_at;
-        *c += dir.signum();
-        // A tab can trail its neighbour by at most one turn. Clamping the gap
-        // to that is the entire "pick up" mechanism.
-        *b = (*b).clamp(*c - DIAL_MARKS, *c);
-        *a = (*a).clamp(*b - DIAL_MARKS, *b);
+        turn_discs(&mut self.discs_at, dir, DIAL_MARKS);
         let mut events = vec![Event::Tick { part: 0 }];
         events.extend(load_events(before, self.load(), 0));
         self.check_open(&mut events);

@@ -3,6 +3,7 @@
 //!
 //! Lines that are missing or make no sense are skipped, so a damaged file can
 //! never stop the game. `LOCKSMITH_SAVE=/some/file` uses another file.
+use crate::locks::Bench;
 use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -17,9 +18,11 @@ pub struct Save {
     pub streak: u32,
     /// For each bench: how many lessons are finished, best Challenge total and
     /// best single Blind lock.
-    pub lessons: [u32; 3],
-    pub best_challenge: [u32; 3],
-    pub best_blind: [u32; 3],
+    pub lessons: [u32; Bench::COUNT],
+    pub best_challenge: [u32; Bench::COUNT],
+    pub best_blind: [u32; Bench::COUNT],
+    /// Most weak doors spotted in one round.
+    pub best_doors: u32,
 }
 
 impl Default for Save {
@@ -30,14 +33,16 @@ impl Default for Save {
             level: 0,
             opened: 0,
             streak: 0,
-            lessons: [0; 3],
-            best_challenge: [0; 3],
-            best_blind: [0; 3],
+            lessons: [0; Bench::COUNT],
+            best_challenge: [0; Bench::COUNT],
+            best_blind: [0; Bench::COUNT],
+            best_doors: 0,
         }
     }
 }
 
-const BENCHES: [&str; 3] = ["wheel", "dial", "pin"];
+/// In `Bench` order. The names are in people's save files, so never rename one.
+const BENCHES: [&str; Bench::COUNT] = ["wheel", "dial", "pin", "wafer", "lever", "disc", "tube", "safe"];
 
 impl Save {
     pub fn parse(text: &str) -> Save {
@@ -52,6 +57,7 @@ impl Save {
                 "level" => s.level = v.min(2),
                 "opened" => s.opened = v,
                 "streak" => s.streak = v,
+                "best_doors" => s.best_doors = v,
                 _ => {
                     for (i, b) in BENCHES.iter().enumerate() {
                         match name.strip_suffix(b) {
@@ -69,8 +75,8 @@ impl Save {
 
     pub fn to_text(&self) -> String {
         let mut t = format!(
-            "volume={}\nmuted={}\nlevel={}\nopened={}\nstreak={}\n",
-            self.volume, self.muted as u32, self.level, self.opened, self.streak
+            "volume={}\nmuted={}\nlevel={}\nopened={}\nstreak={}\nbest_doors={}\n",
+            self.volume, self.muted as u32, self.level, self.opened, self.streak, self.best_doors
         );
         for (i, b) in BENCHES.iter().enumerate() {
             t += &format!(
@@ -129,9 +135,10 @@ mod tests {
             level: 2,
             opened: 41,
             streak: 5,
-            lessons: [8, 1, 0],
-            best_challenge: [900, 0, 12],
-            best_blind: [1, 2, 3],
+            lessons: [8, 1, 0, 4, 5, 6, 7, 2],
+            best_challenge: [900, 0, 12, 1, 2, 3, 4, 5],
+            best_blind: [1, 2, 3, 4, 5, 6, 7, 8],
+            best_doors: 6,
         };
         assert_eq!(Save::parse(&s.to_text()), s);
     }

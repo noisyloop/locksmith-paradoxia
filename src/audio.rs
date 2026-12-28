@@ -169,6 +169,7 @@ impl Audio {
             Event::Click { .. } => self.play(Sfx::Tup, 1.0),
             Event::Drop { .. } => self.play(Sfx::Drop, 0.8),
             Event::Overset { .. } => self.play(Sfx::Overset, 1.0),
+            Event::Relock => self.play(Sfx::Open, 0.6),
             Event::Jam => self.play(Sfx::Jam, 0.9),
             Event::Open => self.play(Sfx::Open, 1.0),
         }

@@ -1,6 +1,7 @@
 //! Screens, modes and controls.
 use crate::audio::{Audio, Sfx};
 use crate::config::*;
+use crate::doors;
 use crate::feedback::Event;
 use crate::locks::common::{Difficulty, Level};
 use crate::locks::Bench;
@@ -46,6 +47,7 @@ pub enum Screen {
     /// The end of a Challenge.
     Summary,
     RealLocks,
+    Doors,
 }
 
 /// What the mouse is holding, and where it was last frame.
@@ -90,6 +92,7 @@ pub struct App {
     lesson: usize,
     challenge_index: usize,
     challenge_total: i32,
+    pub doors: doors::Round,
 }
 
 impl App {
@@ -106,7 +109,7 @@ impl App {
             session,
             audio,
             // Someone new starts with the lessons.
-            mode: if save.lessons == [0; 3] { Mode::Learn } else { Mode::Practice },
+            mode: if save.lessons.iter().all(|n| *n == 0) { Mode::Learn } else { Mode::Practice },
             save,
             bench: Bench::Wheel,
             level,
@@ -127,6 +130,7 @@ impl App {
             lesson: 0,
             challenge_index: 0,
             challenge_total: 0,
+            doors: doors::Round::default(),
         }
     }
 
@@ -224,6 +228,14 @@ impl App {
             Screen::Play => scraping = self.play(page, live, dt),
             Screen::Summary => self.summary(page, live),
             Screen::RealLocks => self.real_locks(page, live),
+            Screen::Doors => match self.doors.frame(page, live, self.save.best_doors) {
+                doors::Outcome::Stay => {}
+                doors::Outcome::Leave => self.back_to_menu(),
+                doors::Outcome::Finished => {
+                    self.save.best_doors = self.save.best_doors.max(self.doors.found);
+                    self.save.store();
+                }
+            },
         }
         self.audio.scrape(scraping);
         if self.help {
@@ -242,7 +254,7 @@ impl App {
             let step = |all: usize, now: usize, back: KeyCode, on: KeyCode| {
                 (now + all + is_key_pressed(on) as usize - is_key_pressed(back) as usize) % all
             };
-            self.bench = Bench::ALL[step(3, self.bench as usize, KeyCode::Left, KeyCode::Right)];
+            self.bench = Bench::ALL[step(Bench::COUNT, self.bench as usize, KeyCode::Left, KeyCode::Right)];
             self.mode = Mode::ALL[step(4, self.mode as usize, KeyCode::Up, KeyCode::Down)];
             for (k, l) in [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3].into_iter().zip(Level::ALL) {
                 if is_key_pressed(k) {
@@ -251,46 +263,48 @@ impl App {
             }
         }
 
-        let card = (ui.w - 80.0 - 40.0).min(1000.0) / 3.0;
-        let x0 = cx - (card * 3.0 + 40.0) / 2.0;
+        // Two rows of four.
+        let wide = (ui.w - 80.0).min(1080.0);
+        let card = (wide - 36.0) / 4.0;
+        let x0 = cx - wide / 2.0;
         for b in Bench::ALL {
             let i = b as usize;
-            let r = Rect::new(x0 + i as f32 * (card + 20.0), 116.0, card, 176.0);
+            let r = Rect::new(x0 + (i % 4) as f32 * (card + 12.0), 108.0 + (i / 4) as f32 * 122.0, card, 114.0);
             if ui.button(r, "", self.bench == b) {
                 self.bench = b;
             }
-            let c = vec2(r.x + r.w / 2.0, r.y + 56.0);
+            let c = vec2(r.x + r.w / 2.0, r.y + 33.0);
             bench_picture(ui, b, c);
-            ui.center(b.name(), c.x, r.y + 122.0, 26.0, INK);
+            ui.center(b.name(), c.x, r.y + 78.0, 21.0, INK);
             let n = tutorial::lessons(b).len();
-            ui.center(&format!("Lessons {}/{n}", (self.save.lessons[i] as usize).min(n)), c.x, r.y + 144.0, 17.0, DIM);
-            ui.center(&format!("Best: challenge {}, blind {}", self.save.best_challenge[i], self.save.best_blind[i]), c.x, r.y + 163.0, 16.0, DIM);
+            ui.center(&format!("Lessons {}/{n}", (self.save.lessons[i] as usize).min(n)), c.x, r.y + 93.0, 14.0, DIM);
+            ui.center(&format!("Best {} / blind {}", self.save.best_challenge[i], self.save.best_blind[i]), c.x, r.y + 107.0, 14.0, DIM);
         }
 
-        let w = (card * 3.0 + 40.0 - 36.0) / 4.0;
+        let w = card;
         for m in Mode::ALL {
-            let r = Rect::new(x0 + m as usize as f32 * (w + 12.0), 316.0, w, 40.0);
+            let r = Rect::new(x0 + m as usize as f32 * (w + 12.0), 362.0, w, 36.0);
             if ui.button(r, m.name(), self.mode == m) {
                 self.mode = m;
             }
         }
-        ui.center(self.mode.about(), cx, 384.0, 19.0, INK);
+        ui.center(self.mode.about(), cx, 420.0, 18.0, INK);
 
         if self.mode.picks_level() {
             for l in Level::ALL {
-                let r = Rect::new(cx - 188.0 + l as usize as f32 * 128.0, 402.0, 120.0, 32.0);
+                let r = Rect::new(cx - 188.0 + l as usize as f32 * 128.0, 432.0, 120.0, 30.0);
                 if ui.button(r, &format!("{} {}", l as usize + 1, l.name()), self.level == l) {
                     self.level = l;
                 }
             }
         }
-        let go = ui.button(Rect::new(cx - 110.0, 452.0, 220.0, 48.0), "Start (Enter)", false);
+        let go = ui.button(Rect::new(cx - 110.0, 474.0, 220.0, 44.0), "Start (Enter)", false);
         if go || (live && is_key_pressed(KeyCode::Enter)) {
             self.start(self.bench, self.mode, self.level, fresh_seed());
             return;
         }
 
-        let y = 530.0;
+        let y = 534.0;
         if ui.button(Rect::new(x0, y, 34.0, 32.0), "-", false) {
             self.save.volume = self.save.volume.saturating_sub(1);
             self.save.store();
@@ -306,7 +320,7 @@ impl App {
             self.save.muted = !self.save.muted;
             self.save.store();
         }
-        let right = x0 + card * 3.0 + 40.0;
+        let right = x0 + wide;
         if ui.button(Rect::new(right - 90.0, y, 90.0, 32.0), "Quit", false) {
             self.save.store();
             self.quit = true;
@@ -316,6 +330,10 @@ impl App {
         }
         if ui.button(Rect::new(right - 336.0, y, 120.0, 32.0), "Real locks", false) {
             self.screen = Screen::RealLocks;
+        }
+        if ui.button(Rect::new(right - 486.0, y, 140.0, 32.0), "How doors fail", false) {
+            self.doors = doors::Round::default();
+            self.screen = Screen::Doors;
         }
         ui.center(&format!("Locks opened: {}   No-hint streak: {}", self.save.opened, self.save.streak), cx, 584.0, 16.0, DIM);
     }
@@ -361,7 +379,7 @@ impl App {
             self.session.set_pull(0.0);
         }
 
-        let dial = self.bench == Bench::Dial;
+        let dial = self.bench.is_dial();
         if !dial {
             let n = self.session.lock.parts();
             let step = is_key_pressed(KeyCode::Right) as usize + n - is_key_pressed(KeyCode::Left) as usize;
@@ -407,13 +425,13 @@ impl App {
         let m = ui.mouse;
         let parts = self.session.lock.parts();
         let on_pull = render::gauge_bar(ui).contains(m) || render::shackle_grip(area, self.bench).contains(m);
-        let (dial, dial_r) = render::dial_spot(area, self.see);
+        let (dial, dial_r) = render::dial_spot(area, self.bench, self.see);
         // The zoom hides the parts, so there is nothing to grab there.
         let part = match self.bench {
             _ if self.zoom => None,
-            Bench::Wheel => render::wheel_at(area, m),
-            Bench::Dial => (m.distance(dial) < dial_r * 1.15).then_some(0),
-            Bench::Pin => render::pin_at(area, parts, m).filter(|_| self.see),
+            Bench::Wheel | Bench::Disc => render::wheel_at(area, parts, m),
+            Bench::Dial | Bench::Safe => (m.distance(dial) < dial_r * 1.15).then_some(0),
+            _ => render::pin_at(area, parts, m).filter(|_| self.see),
         };
 
         if ui.pressed {
@@ -423,7 +441,11 @@ impl App {
                 self.grab = Grab::Pull;
             } else if let Some(p) = part {
                 self.session.select(p);
-                self.grab = [Grab::Wheel, Grab::Dial, Grab::Pin][self.bench as usize];
+                self.grab = match self.bench {
+                    Bench::Wheel | Bench::Disc => Grab::Wheel,
+                    b if b.is_dial() => Grab::Dial,
+                    _ => Grab::Pin,
+                };
             }
         }
         if ui.down && self.grab != Grab::Nothing {
@@ -435,13 +457,14 @@ impl App {
                     self.session.set_pull(pull.clamp(0.0, 100.0));
                 }
                 Grab::Wheel => self.session.push(-d.y / 26.0),
-                Grab::Pin => self.session.push(-d.y / render::pin_unit(area)),
+                Grab::Pin => self.session.push(-d.y / render::pin_unit(area, self.bench)),
                 Grab::Dial => {
                     let (a, b) = (self.last_mouse - dial, m - dial);
                     // Near the middle a tiny move would be a huge turn.
                     if a.length() > 12.0 && b.length() > 12.0 {
                         let turn = a.angle_between(b) / std::f32::consts::TAU;
-                        self.session.push(-turn * DIAL_MARKS as f32);
+                        let marks = if self.bench == Bench::Safe { SAFE_MARKS } else { DIAL_MARKS };
+                        self.session.push(-turn * marks as f32);
                     }
                 }
                 Grab::Nothing => {}
@@ -472,6 +495,7 @@ impl App {
                 Event::Click { .. } => "TUP - a deep click",
                 Event::Drop { .. } => "SLIP - it dropped back",
                 Event::Overset { .. } => "THUD - too far, it is stuck",
+                Event::Relock => "CLACK - one step round, and locked again",
                 Event::Jam => "GROAN - jammed",
                 Event::Open => "CLUNK - open!",
             };
@@ -483,14 +507,14 @@ impl App {
             if words != "tick" || self.caption.1 > 0.9 || self.caption.0 == "tick" {
                 self.caption = (words, 0.0);
             }
-            if matches!(e, Event::Click { .. } | Event::Overset { .. } | Event::Open) {
+            if matches!(e, Event::Click { .. } | Event::Overset { .. } | Event::Relock | Event::Open) {
                 self.held_stopped = true;
             }
             if let Event::Click { part, .. } = e {
                 let l = self.session.lock.load();
                 let inner = match l.in_false {
                     Some((p, _)) => p,
-                    None if self.bench == Bench::Dial => l.seated.saturating_sub(1),
+                    None if self.bench.is_dial() => l.seated.saturating_sub(1),
                     None => part,
                 };
                 self.view.clicked(inner);
@@ -562,8 +586,13 @@ impl App {
         self.pay_for_peek();
     }
 
+    /// The safe doesn't bind, so there is no first part to zoom in on.
+    fn can_zoom(&self) -> bool {
+        self.can_see() && self.bench != Bench::Safe
+    }
+
     fn toggle_zoom(&mut self) {
-        if !self.can_see() {
+        if !self.can_zoom() {
             return;
         }
         self.zoom = !self.zoom;
@@ -589,7 +618,7 @@ impl App {
 
     fn draw_play(&mut self, ui: &Ui, live: bool) {
         let see = self.see || (self.finished.is_some() && self.session.lock.is_open() && self.mode != Mode::Learn);
-        render::draw_lock(ui, &self.session, &self.view, see, self.zoom);
+        render::draw_lock(ui, &self.session, &self.view, see, self.zoom, self.can_see());
         render::draw_gauge(ui, &self.session, !self.can_see());
 
         // Title.
@@ -633,7 +662,11 @@ impl App {
             let (a, b) = match self.bench {
                 Bench::Wheel => ("Left/Right pick a wheel   Up/Down turn it   W/S pull   Space let go", "Or drag a wheel, and drag the shackle up."),
                 Bench::Dial => ("Left/Right turn the dial   W/S pull   Space let go", "Or drag the dial round, and drag the shackle up."),
-                Bench::Pin => ("Left/Right pick a pin   Up/Down lift it   W/S wrench   Space let go", "Or drag a pin up, and drag the gauge."),
+                Bench::Pin | Bench::Tube => ("Left/Right pick a pin   Up/Down lift it   W/S wrench   Space let go", "Or drag a pin up, and drag the gauge."),
+                Bench::Wafer => ("Left/Right pick a wafer   Up/Down move it   W/S wrench   Space let go", "Some go up and some go down. You can drag them too."),
+                Bench::Lever => ("Left/Right pick a lever   Up/Down lift it   W/S pressure   Space let go", "Or drag a lever up, and drag the gauge."),
+                Bench::Disc => ("Left/Right pick a disc   Up/Down turn it   W/S pull   Space let go", "Discs stay where you leave them. You can drag them too."),
+                Bench::Safe => ("Left/Right turn the dial   W/S rest the lever   Space let go", "Rest the lever while you turn, and look for peaks on the graph."),
             };
             ui.text(a, tx, r.y + 32.0, 19.0, INK);
             ui.text(b, tx, r.y + 58.0, 18.0, DIM);
@@ -654,7 +687,7 @@ impl App {
         let new = matches!(self.mode, Mode::Practice | Mode::Blind) && button("New R", 70.0, false);
         let undo = self.can_undo() && button("Undo U", 76.0, false);
         let hint = button("Hint H", 72.0, false);
-        let zoom = self.can_see() && button("Zoom Z", 76.0, self.zoom);
+        let zoom = self.can_zoom() && button("Zoom Z", 76.0, self.zoom);
         let see = self.can_see() && button("Inside X", 86.0, self.see);
 
         if menu || is_key_pressed(KeyCode::Escape) {
@@ -748,7 +781,8 @@ impl App {
         }
 
         // The binding order, played back one part at a time.
-        ui.text("The load went through the lock in this order:", x, y, 18.0, DIM);
+        let order = if self.bench == Bench::Safe { "You set the wheels in this order:" } else if self.bench == Bench::Tube { "On the last step, the load went in this order:" } else { "The load went through the lock in this order:" };
+        ui.text(order, x, y, 18.0, DIM);
         y += 12.0;
         let names = render::order_names(&self.session.lock);
         let n = names.len();
@@ -817,7 +851,7 @@ impl App {
             ("This is a model.", "It is simplified so you can see one idea at a time. Real parts are rougher, and more than one can drag at once."),
             ("Real feedback is fainter.", "You feel it in your fingertips, not as a clear lag or click. Expect to need a lot of practice."),
             ("Some locks give you nothing.", "Better ones add features that hide or fake these clues. If yours stays quiet, that is normal and says nothing about you."),
-            ("The dial bench is the most simplified.", "Its discs always bind in the same order here, and the slack is exactly one turn. Real dials vary."),
+            ("The dials are the most simplified.", "The slack is exactly one turn here, and the graph is clean. On a real safe this is specialist work that can take hours or days."),
             ("Only practise on spare locks you own.", "Never on a lock that is in use, because this can damage it, and never on someone else's without their clear permission."),
             ("Rules differ from place to place.", "Check your local law on owning lock tools, and on licences if you ever do this for a living."),
         ] {
@@ -836,10 +870,11 @@ impl App {
         ui.text("Help", x, 66.0, 40.0, INK);
         let mut y = 104.0;
         for (key, what) in [
-            ("Left / Right", "pick a wheel or pin; on the dial, turn it that way"),
-            ("Up / Down", "turn the wheel, or lift and lower the pin"),
+            ("Left / Right", "pick a part; on the dials, turn it that way"),
+            ("Up / Down", "turn it, or lift and lower it"),
             ("W / S", "pull harder or softer (on pins: the wrench)"),
             ("Space", "let go of the shackle or wrench"),
+            ("1 / 2 / 3", "choose a level in the menu, or an answer at a door"),
             ("X", "look inside, or close the lock again"),
             ("Z", "tolerance zoom: why one part binds first"),
             ("H", "hint"),
@@ -851,7 +886,7 @@ impl App {
         ] {
             ui.text(key, x, y, 20.0, LOAD);
             ui.text(what, x + 150.0, y, 20.0, INK);
-            y += 27.0;
+            y += 25.0;
         }
         y += 8.0;
         ui.wrap("How to open one: pull lightly, find the part that drags, move it until it clicks, then find the next. If the same part still drags after a click, that was a false gate.", x, y, 760.0, 20.0, SEATED);
@@ -860,31 +895,75 @@ impl App {
 }
 
 fn bench_picture(ui: &Ui, b: Bench, c: Vec2) {
+    let plate = |x: f32, y: f32, w: f32, h: f32| {
+        let r = Rect::new(c.x + x, c.y + y, w, h);
+        ui.fill(r, PAPER_LIGHT);
+        ui.frame(r, 1.4, INK);
+    };
     match b {
         Bench::Wheel => {
             for k in 0..4 {
-                let r = Rect::new(c.x - 62.0 + k as f32 * 32.0, c.y - 26.0, 28.0, 52.0);
-                ui.fill(r, PAPER_LIGHT);
-                ui.frame(r, 1.4, INK);
-                ui.center(["2", "7", "0", "4"][k], r.x + 14.0, c.y + 9.0, 28.0, INK);
+                let x = -46.0 + k as f32 * 24.0;
+                plate(x, -20.0, 20.0, 40.0);
+                ui.center(["2", "7", "0", "4"][k], c.x + x + 10.0, c.y + 7.0, 22.0, INK);
             }
         }
-        Bench::Dial => {
-            ui.disc(c, 38.0, PAPER_LIGHT);
-            ui.ring(c, 38.0, 1.6, INK);
-            ui.ring(c, 18.0, 1.4, INK);
-            for k in 0..20 {
-                let d = Vec2::from_angle(k as f32 / 20.0 * std::f32::consts::TAU);
-                ui.line(c + d * 36.0, c + d * if k % 5 == 0 { 25.0 } else { 30.0 }, 1.4, INK);
+        Bench::Dial | Bench::Safe => {
+            ui.disc(c, 26.0, PAPER_LIGHT);
+            ui.ring(c, 26.0, 1.6, INK);
+            let ticks = if b == Bench::Safe { 40 } else { 20 };
+            for k in 0..ticks {
+                let d = Vec2::from_angle(k as f32 / ticks as f32 * std::f32::consts::TAU);
+                ui.line(c + d * 25.0, c + d * if k % 5 == 0 { 17.0 } else { 21.0 }, 1.2, INK);
+            }
+            if b == Bench::Safe {
+                // A safe's three-armed handle.
+                for k in 0..3 {
+                    let d = Vec2::from_angle(k as f32 / 3.0 * std::f32::consts::TAU - 0.5);
+                    ui.line(c, c + d * 14.0, 3.0, INK);
+                }
+            } else {
+                ui.ring(c, 12.0, 1.4, INK);
             }
         }
         Bench::Pin => {
-            ui.dashed(vec2(c.x - 70.0, c.y), vec2(c.x + 70.0, c.y), SEATED);
-            for k in 0..5 {
-                let x = c.x - 52.0 + k as f32 * 26.0;
-                let up = [6.0, -8.0, 0.0, 10.0, -4.0][k];
-                ui.frame(Rect::new(x - 7.0, c.y - 30.0 + up, 14.0, 30.0), 1.4, INK);
-                ui.frame(Rect::new(x - 7.0, c.y + up, 14.0, 34.0 - up), 1.4, INK);
+            for k in 0..5usize {
+                let up = [4.0, -6.0, 0.0, 7.0, -3.0][k];
+                plate(-52.0 + k as f32 * 22.0, -22.0 + up, 13.0, 22.0);
+                plate(-52.0 + k as f32 * 22.0, up, 13.0, 23.0 - up);
+            }
+            ui.dashed(c - vec2(62.0, 0.0), c + vec2(62.0, 0.0), SEATED);
+        }
+        Bench::Wafer => {
+            for k in 0..5usize {
+                plate(-52.0 + k as f32 * 22.0, -15.0 + [6.0, -6.0, 0.0, 5.0, -7.0][k], 13.0, 30.0);
+            }
+            for y in [-15.0, 15.0] {
+                ui.dashed(c + vec2(-62.0, y), c + vec2(62.0, y), SEATED);
+            }
+        }
+        Bench::Lever => {
+            for k in 0..4usize {
+                let (x, y) = (-50.0 + k as f32 * 28.0, [0.0, -6.0, 4.0, -3.0][k]);
+                plate(x, -18.0 + y, 19.0, 36.0);
+                ui.fill(Rect::new(c.x + x - 1.0, c.y - 4.0, 11.0, 7.0), INK);
+            }
+        }
+        Bench::Disc => {
+            for k in 0..5usize {
+                let p = c + vec2(-56.0 + k as f32 * 28.0, 0.0);
+                ui.disc(p, 12.5, PAPER_LIGHT);
+                ui.ring(p, 12.5, 1.4, INK);
+                let d = Vec2::from_angle([1.6, 0.4, 2.6, 1.6, 3.4][k]);
+                ui.line(p + d * 6.0, p + d * 13.0, 4.0, INK);
+            }
+        }
+        Bench::Tube => {
+            ui.ring(c, 26.0, 1.6, INK);
+            ui.ring(c, 9.0, 1.6, INK);
+            for k in 0..7 {
+                let p = c + Vec2::from_angle(k as f32 / 7.0 * std::f32::consts::TAU - 1.57) * 17.5;
+                ui.disc(p, 4.0, INK);
             }
         }
     }

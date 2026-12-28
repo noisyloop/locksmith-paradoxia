@@ -12,6 +12,7 @@ mod audio;
 mod config;
 mod demo;
 mod desktop;
+mod doors;
 mod feedback;
 mod icon;
 mod locks;
