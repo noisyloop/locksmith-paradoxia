@@ -46,17 +46,19 @@ pub fn score(bench: Bench, level: Level, stats: &Stats, blind: bool, streak: u32
 /// The most useful single thing to say. The first one that applies wins.
 pub fn tip(bench: Bench, level: Level, s: &Stats) -> &'static str {
     let par = PAR[bench as usize][level as usize];
-    if s.oversets > 0 {
+    if bench == Bench::Safe && s.moves <= par && s.hints == 0 && s.jams == 0 {
+        "Lovely graph reading. Sweeping each wheel on its own is what saves you the guessing."
+    } else if s.oversets > 0 {
         "You pushed a pin too far. Lift slowly and stop the moment it clicks."
     } else if s.jams > 0 {
         "You jammed it. If things get stiff, pull less, not more."
     } else if s.heavy_moves * 4 > s.moves {
         "You worked in the heavy zone a lot. With a lighter pull only one part drags, so it's easier to read."
-    } else if bench != Bench::Dial && s.light_moves * 2 > s.moves {
+    } else if !bench.is_dial() && s.light_moves * 2 > s.moves {
         "Many of your moves were made with no pull. Without pull nothing binds, so you learn nothing."
     } else if s.false_clicks > 2 {
         "Several false gates caught you. After each click, check whether a different part now drags."
-    } else if s.moves > par * 3 / 2 && bench == Bench::Dial {
+    } else if s.moves > par * 3 / 2 && bench.is_dial() {
         "Three full turns are enough to pick up every disc. More doesn't help."
     } else if s.moves > par * 3 / 2 {
         "Nudge each part one step to find the stiff one before you turn anything far."

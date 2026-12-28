@@ -6,12 +6,16 @@
 pub mod common;
 pub mod dial;
 pub mod pin;
+pub mod safe;
+pub mod slide;
 pub mod wheel;
 
 use crate::feedback::{Event, Feedback};
 use common::Difficulty;
 use dial::DialLock;
 use pin::PinLock;
+use safe::SafeLock;
+use slide::{Kind, SlideLock};
 use wheel::WheelLock;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,16 +23,37 @@ pub enum Bench {
     Wheel,
     Dial,
     Pin,
+    Wafer,
+    Lever,
+    Disc,
+    Tube,
+    Safe,
 }
 
 impl Bench {
-    pub const ALL: [Bench; 3] = [Bench::Wheel, Bench::Dial, Bench::Pin];
+    pub const COUNT: usize = 8;
+    pub const ALL: [Bench; Bench::COUNT] =
+        [Bench::Wheel, Bench::Dial, Bench::Pin, Bench::Wafer, Bench::Lever, Bench::Disc, Bench::Tube, Bench::Safe];
+
+    /// One dial to turn, instead of several parts to pick from.
+    pub fn is_dial(self) -> bool {
+        matches!(self, Bench::Dial | Bench::Safe)
+    }
+    /// Worked with a wrench and a pick rather than a shackle.
+    pub fn has_wrench(self) -> bool {
+        matches!(self, Bench::Pin | Bench::Tube | Bench::Wafer | Bench::Lever)
+    }
 
     pub fn name(self) -> &'static str {
         match self {
             Bench::Wheel => "Four Wheel",
             Bench::Dial => "Round Dial",
             Bench::Pin => "Pin Tumbler",
+            Bench::Wafer => "Wafer",
+            Bench::Lever => "Lever",
+            Bench::Disc => "Disc Detainer",
+            Bench::Tube => "Tubular",
+            Bench::Safe => "Safe Dial",
         }
     }
 }
@@ -37,7 +62,11 @@ impl Bench {
 pub enum Lock {
     Wheel(WheelLock),
     Dial(DialLock),
+    /// The pin tumbler and the tubular lock.
     Pin(PinLock),
+    /// Wafers, levers and disc detainers.
+    Slide(SlideLock),
+    Safe(SafeLock),
 }
 
 /// What came of trying to move a part by one step.
@@ -54,6 +83,11 @@ impl Lock {
             Bench::Wheel => Lock::Wheel(WheelLock::new(seed, difficulty)),
             Bench::Dial => Lock::Dial(DialLock::new(seed, difficulty)),
             Bench::Pin => Lock::Pin(PinLock::new(seed, difficulty)),
+            Bench::Tube => Lock::Pin(PinLock::tubular(seed, difficulty)),
+            Bench::Wafer => Lock::Slide(SlideLock::new(Kind::Wafer, seed, difficulty)),
+            Bench::Lever => Lock::Slide(SlideLock::new(Kind::Lever, seed, difficulty)),
+            Bench::Disc => Lock::Slide(SlideLock::new(Kind::Disc, seed, difficulty)),
+            Bench::Safe => Lock::Safe(SafeLock::new(seed, difficulty)),
         }
     }
 
@@ -61,7 +95,14 @@ impl Lock {
         match self {
             Lock::Wheel(_) => Bench::Wheel,
             Lock::Dial(_) => Bench::Dial,
+            Lock::Pin(l) if l.rounds > 1 => Bench::Tube,
             Lock::Pin(_) => Bench::Pin,
+            Lock::Slide(l) => match l.kind {
+                Kind::Wafer => Bench::Wafer,
+                Kind::Lever => Bench::Lever,
+                Kind::Disc => Bench::Disc,
+            },
+            Lock::Safe(_) => Bench::Safe,
         }
     }
 
@@ -71,6 +112,8 @@ impl Lock {
             Lock::Wheel(l) => l.wheels.len(),
             Lock::Dial(_) => 1,
             Lock::Pin(l) => l.pins.len(),
+            Lock::Slide(l) => l.at.len(),
+            Lock::Safe(_) => 1,
         }
     }
 
@@ -81,6 +124,8 @@ impl Lock {
             Lock::Wheel(l) => l.wheels[part].turned,
             Lock::Dial(l) => l.discs_at[2],
             Lock::Pin(l) => l.height[part],
+            Lock::Slide(l) => l.at[part],
+            Lock::Safe(l) => l.discs_at[2],
         }
     }
 
@@ -89,6 +134,8 @@ impl Lock {
             Lock::Wheel(l) => l.step(part, dir),
             Lock::Dial(l) => l.step(dir),
             Lock::Pin(l) => l.step(part, dir),
+            Lock::Slide(l) => l.step(part, dir),
+            Lock::Safe(l) => l.step(dir),
         }
     }
 
@@ -97,6 +144,8 @@ impl Lock {
             Lock::Wheel(l) => l.pull,
             Lock::Dial(l) => l.pull,
             Lock::Pin(l) => l.pull,
+            Lock::Slide(l) => l.pull,
+            Lock::Safe(l) => l.pull,
         }
     }
 
@@ -106,13 +155,17 @@ impl Lock {
             Lock::Wheel(l) => l.set_pull(pull),
             Lock::Dial(l) => l.set_pull(pull),
             Lock::Pin(l) => l.set_pull(pull),
+            Lock::Slide(l) => l.set_pull(pull),
+            Lock::Safe(l) => l.set_pull(pull),
         }
     }
 
     /// Put your hand (or pick) on a part.
     pub fn select(&mut self, part: usize) {
-        if let Lock::Pin(l) = self {
-            l.select(part);
+        match self {
+            Lock::Pin(l) => l.select(part),
+            Lock::Slide(l) => l.select(part),
+            _ => {} // nothing springs back on the others
         }
     }
 
@@ -121,6 +174,8 @@ impl Lock {
             Lock::Wheel(l) => l.feedback(),
             Lock::Dial(l) => l.feedback(),
             Lock::Pin(l) => l.feedback(),
+            Lock::Slide(l) => l.feedback(),
+            Lock::Safe(l) => l.feedback(),
         }
     }
 
@@ -129,6 +184,8 @@ impl Lock {
             Lock::Wheel(l) => l.sweet_end,
             Lock::Dial(l) => l.sweet_end,
             Lock::Pin(l) => l.sweet_end,
+            Lock::Slide(l) => l.sweet_end,
+            Lock::Safe(l) => l.sweet_end,
         }
     }
 
@@ -137,6 +194,8 @@ impl Lock {
             Lock::Wheel(l) => l.open,
             Lock::Dial(l) => l.open,
             Lock::Pin(l) => l.open,
+            Lock::Slide(l) => l.open,
+            Lock::Safe(l) => l.open,
         }
     }
 
@@ -147,8 +206,9 @@ impl Lock {
     pub fn order(&self) -> &[usize] {
         match self {
             Lock::Wheel(l) => &l.order,
-            Lock::Dial(_) => &dial::ORDER,
+            Lock::Dial(_) | Lock::Safe(_) => &dial::ORDER,
             Lock::Pin(l) => &l.order,
+            Lock::Slide(l) => &l.order,
         }
     }
 
@@ -158,6 +218,8 @@ impl Lock {
             Lock::Wheel(l) => l.load(),
             Lock::Dial(l) => l.load(),
             Lock::Pin(l) => l.load(),
+            Lock::Slide(l) => l.load(),
+            Lock::Safe(l) => l.load(),
         }
     }
 
@@ -180,6 +242,8 @@ impl Lock {
             Lock::Wheel(l) => l.hint(),
             Lock::Dial(l) => l.hint(),
             Lock::Pin(l) => l.hint(),
+            Lock::Slide(l) => l.hint(),
+            Lock::Safe(l) => l.hint(),
         }
     }
 }

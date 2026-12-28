@@ -16,6 +16,8 @@ pub enum Event {
     Drop { part: usize },
     /// A pin was pushed too far and is stuck until you let go.
     Overset { part: usize },
+    /// The core turned one step and every pin fell into a new hole.
+    Relock,
     /// Pulled so hard that nothing turns.
     Jam,
     Open,

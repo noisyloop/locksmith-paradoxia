@@ -1,22 +1,31 @@
 # Locksmith Paradoxia
 
 A workshop trainer that shows how locks work and lets you open them by feel. No story, just
-three benches:
+eight benches:
 
 | Bench | What it teaches |
 |---|---|
 | **Four Wheel** | No two parts are exactly the same size, so one binds first. Find it, seat it, find the next. |
 | **Round Dial** | One dial sets three hidden discs. That is why you turn right, left, right. |
-| **Pin Tumbler** | The same binding idea with a tension wrench, springs, and pins you can push too far. |
+| **Pin Tumbler** | The same binding idea with a tension wrench, springs, and pins you can push too far. Harder ones have spool, mushroom and serrated pins. |
+| **Wafer** | One-piece plates. Some must go up and some down, until all are flush. |
+| **Lever** | The bolt moves only when every lever's slot lines up with it. |
+| **Disc Detainer** | Discs that turn, have no springs, and are full of false gates. |
+| **Tubular** | Pins in a ring. It locks again after each step, so you pick it more than once. |
+| **Safe Dial** | No clicks at all. You take readings, draw a graph and work out whose peak is whose. |
+
+There is also **How doors fail**, a short round of seven doors where the lock isn't the problem.
+Spot the weak point and learn the fix.
 
 ![A wheel caught in a false gate](docs/wheel_seat.png)
 ![The dial with two of its three discs set](docs/dial_two.png)
-![A spool pin in a false set](docs/pin_false.png)
+![A mushroom pin in a false set](docs/pin_false.png)
+![The safe dial and its graph](docs/safe.png)
 
 ## Play (nothing to install)
 
 Download
-[locksmith-paradoxia-0.1.0-linux-x64.zip](download/locksmith-paradoxia-0.1.0-linux-x64.zip),
+[locksmith-paradoxia-0.2.0-linux-x64.zip](download/locksmith-paradoxia-0.2.0-linux-x64.zip),
 unpack it and open `locksmith-paradoxia`. Some file managers won't start a program on a
 double-click; then run `./locksmith-paradoxia` in a terminal once. The game adds itself to your
 applications menu when it starts, so after that you can open it from there.
@@ -33,8 +42,9 @@ To remove it, delete the program, `~/.local/share/locksmith-paradoxia`,
 
 | Key | |
 |---|---|
-| Left / Right | pick a wheel or pin; on the dial, turn it that way |
-| Up / Down | turn the wheel, or lift and lower the pin |
+| Left / Right | pick a wheel, pin, wafer, lever or disc; on the dials, turn it that way |
+| Up / Down | turn it, or lift and lower it |
+| 1 / 2 / 3 | choose a level in the menu, or an answer at a door |
 | W / S | pull harder or softer (on pins: the wrench) |
 | Space | let go |
 | X / Z | look inside / tolerance zoom |
@@ -77,14 +87,17 @@ You need Rust (`sudo pacman -S rust`) and `alsa-lib`. The only dependency is
 5. `feedback.rs` holds everything a hand could feel. The sounds, Blind mode and the test solver
    use only that. The solver opens 1,000 random locks per bench and level, which shows the clues
    are always enough.
+6. The **safe** works differently. Nothing binds, so there is no drag to follow. The only clue is
+   how far the lever drops at each number, and which wheels are moving when it does.
 
 | File | |
 |---|---|
 | `src/config.rs` | every number you can tweak |
-| `src/locks/` | the locks, with no graphics or sound: `common.rs` first, then `wheel.rs`, `dial.rs`, `pin.rs` |
+| `src/locks/` | the locks, with no graphics or sound: `common.rs` first, then `wheel.rs`, `dial.rs`, `pin.rs` (also tubular), `slide.rs` (wafer, lever, disc), `safe.rs` |
 | `src/session.rs` | turns a moving hand into steps; this is where drag is felt |
 | `src/render.rs`, `src/ui.rs` | drawing |
 | `src/app.rs` | screens, modes, controls |
+| `src/doors.rs` | the seven doors |
 | `src/audio.rs` | every sound, made from sines and noise |
 | `src/tutorial.rs`, `src/score.rs`, `src/save.rs` | lessons, points, the save file |
 | `src/solver.rs` | the test player |

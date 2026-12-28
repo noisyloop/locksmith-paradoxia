@@ -23,6 +23,7 @@ pub struct Stats {
     // The rest is for the lessons.
     pub seats: u32,
     pub oversets: u32,
+    pub relocks: u32,
     pub sweet_seconds: f32,
     /// One bit for each part you have put your hand on.
     pub touched: u32,
@@ -187,8 +188,12 @@ impl Session {
             Zone::Heavy => self.stats.heavy_moves += 1,
             _ => {}
         }
-        let stop = step.events.iter().any(|e| matches!(e, Event::Click { .. } | Event::Open | Event::Overset { .. }));
+        let stop = step.events.iter().any(|e| matches!(e, Event::Click { .. } | Event::Open | Event::Relock | Event::Overset { .. }));
         self.note(step.events);
+        if (self.shown[p] - self.lock.position(p) as f32).abs() > 1.5 {
+            // The lock itself threw the part back (a tubular lock relocking).
+            self.shown[p] = self.lock.position(p) as f32;
+        }
         if stop {
             self.hand[p] = self.lock.position(p) as f32;
             self.catch = CATCH_STEPS[self.bench() as usize];
@@ -201,6 +206,7 @@ impl Session {
             match e {
                 Event::Click { .. } if self.lock.load().in_false.is_some() => self.stats.false_clicks += 1,
                 Event::Click { .. } => self.stats.seats += 1,
+                Event::Relock => self.stats.relocks += 1,
                 Event::Jam => self.stats.jams += 1,
                 Event::Overset { .. } => {
                     self.stats.jams += 1;
@@ -275,7 +281,7 @@ mod tests {
     fn every_bench_can_be_opened_through_the_hand() {
         for level in Level::ALL {
             for seed in 0..60 {
-                for bench in [Bench::Wheel, Bench::Pin] {
+                for bench in [Bench::Wheel, Bench::Pin, Bench::Tube] {
                     let mut s = Session::new(bench, seed, Difficulty::of(level));
                     s.set_pull(25.0);
                     for _ in 0..400 {
